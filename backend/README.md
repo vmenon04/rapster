@@ -93,6 +93,68 @@ This will:
 
 ---
 
+## Testing
+
+### Setup Test Environment
+
+1. **Install dependencies:**
+   ```bash
+   pip install -r requirements-test.txt
+   ```
+
+2. **Setup test databases:**
+   ```bash
+   ./setup_test_env.sh
+   ```
+   This script will:
+   - Copy test environment variables to `.env`
+   - Create PostgreSQL test database (`test_db`)
+   - Create test user with proper permissions
+   - Verify Redis is running
+
+3. **Manual setup (if script fails):**
+   ```bash
+   # Copy test environment
+   cp .env.test .env
+   
+   # Create test database
+   createdb test_db
+   createuser test_user --pwprompt  # password: test_pass
+   psql -d postgres -c "GRANT ALL PRIVILEGES ON DATABASE test_db TO test_user;"
+   
+   # Start Redis (if not running)
+   brew services start redis  # macOS
+   ```
+
+### Running Tests
+
+```bash
+# Run all tests
+pytest
+
+# Run by category
+pytest -m unit          # Fast, isolated tests
+pytest -m integration   # Component interaction tests  
+pytest -m e2e           # End-to-end tests
+pytest -m slow          # Tests that take >1s
+
+# Run specific test files
+pytest tests/test_auth.py
+pytest tests/test_routes.py
+
+# Run with coverage report
+pytest --cov=app --cov-report=html
+```
+
+### Test Configuration
+
+- **pytest.ini**: Test runner configuration and markers
+- **.env.test**: Template environment variables for testing
+- **conftest.py**: Shared test fixtures and setup
+- Tests require PostgreSQL and Redis running locally
+
+---
+
 ## Example `.env`
 
 ```env
