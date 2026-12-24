@@ -15,7 +15,7 @@ function Hero() {
       setTitleNumber((prev) => (prev + 1) % titles.length);
     }, 2000);
     return () => clearTimeout(timeoutId);
-  }, [titleNumber]);
+  }, [titleNumber, titles.length]);
 
   return (
     <div className="w-full h-screen flex items-center justify-center"> 

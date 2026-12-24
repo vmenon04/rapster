@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { handleError, showErrorToast } from "@/lib/errors";
 import { useAsyncOperation } from "@/hooks/useAsync";
+import Image from "next/image";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { config } from "@/lib/config";
 
@@ -271,10 +272,11 @@ export default function UploadPage() {
             <div className="md:w-1/3 bg-gray-100 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center p-4 relative aspect-square">
               {coverImage ? (
                 <div className="relative w-full h-full">
-                  <img
+                  <Image
                     src={URL.createObjectURL(coverImage)}
                     alt="Cover"
                     className="object-cover w-full h-full rounded-md"
+                    fill
                   />
                   <Button
                     variant="destructive"

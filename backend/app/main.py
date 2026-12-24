@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 import time
 
-from app.routes import audio, auth, jobs
+from app.routes import audio, auth, jobs, streaming
 from app.config import get_settings
 from app.logger import get_logger, setup_logging
 from app.exceptions import (
@@ -28,6 +28,7 @@ app = FastAPI(
 app.include_router(audio.router)
 app.include_router(auth.router)
 app.include_router(jobs.router)
+app.include_router(streaming.router)
 
 # Configure CORS
 app.add_middleware(

@@ -55,6 +55,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
   const onSubmit = async (data: RegisterFormData) => {
     setIsSubmitting(true);
     try {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { confirmPassword, ...userData } = data;
       await registerUser(userData);
       toast.success('Account created successfully! Welcome to Rapster!');

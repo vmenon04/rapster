@@ -31,9 +31,7 @@ class Settings(BaseSettings):
     app_name: str = "Music Sharing API"
     debug: bool = Field(False, env='DEBUG')
     cors_origins: list[str] = ["http://localhost:3000"]
-    
-    # Redis (optional, for production performance)
-    redis_url: Optional[str] = Field(None, env='REDIS_URL')
+    backend_url: str = Field("http://localhost:8000", env='BACKEND_URL')
     
     # Authentication
     secret_key: str = Field(

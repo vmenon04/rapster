@@ -10,7 +10,6 @@ import time
 # Add the app directory to Python path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.queue import get_queue_manager
 from app.logger import get_logger
 
 logger = get_logger("health_check")
@@ -29,31 +28,6 @@ def check_api_health():
         return False
 
 
-def check_redis_connection():
-    """Check Redis connection."""
-    try:
-        queue_manager = get_queue_manager()
-        connection = queue_manager.get_connection()
-        connection.ping()
-        return True
-    except Exception as e:
-        logger.error(f"Redis health check failed: {e}")
-        return False
-
-
-def check_worker_queues():
-    """Check if workers are processing jobs."""
-    try:
-        queue_manager = get_queue_manager()
-        
-        # Check queue accessibility
-        info = queue_manager.get_queue_info("default")
-        return info is not None
-    except Exception as e:
-        logger.error(f"Queue health check failed: {e}")
-        return False
-
-
 def main():
     """Run all health checks."""
     print("🏥 Music App Health Check")
@@ -61,8 +35,6 @@ def main():
     
     checks = [
         ("🌐 API Server", check_api_health),
-        ("📡 Redis Connection", check_redis_connection), 
-        ("🔄 Worker Queues", check_worker_queues),
     ]
     
     all_healthy = True

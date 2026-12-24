@@ -8,6 +8,7 @@ import { handleError, showErrorToast } from "@/lib/errors";
 import { useAsync } from "@/hooks/useAsync";
 import { config } from "@/lib/config";
 import Hls from "hls.js";
+import Image from "next/image";
 
 export default function AudioLibrary() {
   const [audioFiles, setAudioFiles] = useState<AudioFile[]>([]);
@@ -96,6 +97,12 @@ export default function AudioLibrary() {
       hlsRef.current = null;
     }
 
+    // Validate HLS URL
+    if (!hlsUrl || !hlsUrl.includes('.m3u8')) {
+      console.warn('Invalid HLS URL provided:', hlsUrl);
+      return null;
+    }
+
     if (Hls.isSupported()) {
       const hls = new Hls({
         // Auto quality selection
@@ -103,8 +110,14 @@ export default function AudioLibrary() {
         // Progressive enhancement
         enableWorker: true,
         lowLatencyMode: false,
+        // Add debugging for network issues
+        debug: false,
+        // Retry settings
+        manifestLoadingMaxRetry: 2,
+        manifestLoadingRetryDelay: 1000,
       });
       
+      console.log('Loading HLS manifest from:', hlsUrl);
       hls.loadSource(hlsUrl);
       hls.attachMedia(audioElement);
       
@@ -119,11 +132,46 @@ export default function AudioLibrary() {
       });
 
       hls.on(Hls.Events.ERROR, (event, data) => {
-        console.error('HLS error:', data);
+        const errorDetails = {
+          type: data.type,
+          details: data.details,
+          fatal: data.fatal,
+          url: data.url,
+          response: data.response,
+          reason: data.reason,
+          level: data.level,
+          frag: data.frag,
+          networkDetails: data.networkDetails,
+          httpCode: data.response?.code,
+          httpText: data.response?.text
+        };
+        
+        console.error('HLS error details:', errorDetails);
+        
         if (data.fatal) {
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR:
               console.log('Fatal network error encountered, trying to recover');
+              console.log('Network error details:', data.details, data.response);
+              
+              // For manifest loading errors, try fallback immediately
+              if (data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR || 
+                  data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT) {
+                console.log('HLS manifest failed to load, falling back to regular audio');
+                if (currentAudioIndex !== null && currentAudioIndex !== -1 && audioFiles[currentAudioIndex]) {
+                  const currentFile = audioFiles[currentAudioIndex];
+                  console.log('Falling back to non-HLS audio for:', currentFile.title);
+                  const fallbackUrl = currentFile.file_url || 
+                    (currentFile.file_urls && Object.values(currentFile.file_urls)[0]);
+                  if (fallbackUrl) {
+                    audioElement.src = fallbackUrl;
+                    setCurrentQuality('fallback');
+                    return;
+                  }
+                }
+              }
+              
+              // Try to recover from other network errors
               hls.startLoad();
               break;
             case Hls.ErrorTypes.MEDIA_ERROR:
@@ -131,10 +179,25 @@ export default function AudioLibrary() {
               hls.recoverMediaError();
               break;
             default:
-              console.log('Fatal error, cannot recover');
+              console.log('Fatal error, cannot recover:', errorDetails);
+              // For other fatal errors, try fallback
+              if (currentAudioIndex !== null && currentAudioIndex !== -1 && audioFiles[currentAudioIndex]) {
+                const currentFile = audioFiles[currentAudioIndex];
+                const fallbackUrl = currentFile.file_url || 
+                  (currentFile.file_urls && Object.values(currentFile.file_urls)[0]);
+                if (fallbackUrl) {
+                  console.log('Falling back to regular audio due to fatal HLS error');
+                  audioElement.src = fallbackUrl;
+                  setCurrentQuality('fallback');
+                  return;
+                }
+              }
               hls.destroy();
               break;
           }
+        } else {
+          // Non-fatal errors - just log them
+          console.warn('Non-fatal HLS error:', errorDetails);
         }
       });
       
@@ -153,8 +216,15 @@ export default function AudioLibrary() {
   }, []);
 
   const getOptimalAudioUrl = (file: AudioFile): { url: string; isHLS: boolean; quality?: string } => {
+    console.log('Getting optimal audio URL for:', file.title, {
+      hls_url: file.hls_url,
+      file_url: file.file_url,
+      file_urls: file.file_urls
+    });
+    
     // Prefer HLS for adaptive streaming
     if (file.hls_url) {
+      console.log('Using HLS URL:', file.hls_url);
       return { url: file.hls_url, isHLS: true };
     }
     
@@ -164,16 +234,19 @@ export default function AudioLibrary() {
       const preferredOrder = ['medium', 'high', 'low'];
       for (const quality of preferredOrder) {
         if (file.file_urls[quality]) {
+          console.log(`Using ${quality} quality URL:`, file.file_urls[quality]);
           return { url: file.file_urls[quality], isHLS: false, quality };
         }
       }
       
       // If no preferred quality, take the first available
       const firstQuality = Object.keys(file.file_urls)[0];
+      console.log(`Using first available quality (${firstQuality}):`, file.file_urls[firstQuality]);
       return { url: file.file_urls[firstQuality], isHLS: false, quality: firstQuality };
     }
     
     // Fallback to original file URL
+    console.log('Using original file URL:', file.file_url);
     return { url: file.file_url, isHLS: false, quality: 'original' };
   };
 
@@ -224,6 +297,18 @@ export default function AudioLibrary() {
         // Get optimal audio URL
         const { url: audioUrl, isHLS, quality } = getOptimalAudioUrl(file);
         console.log(`Playing ${file.title} - URL: ${audioUrl}, HLS: ${isHLS}, Quality: ${quality}`);
+
+        // Validate URL before attempting to load
+        if (!audioUrl) {
+          throw new Error(`No valid audio URL found for ${file.title}`);
+        }
+
+        // Check if URL is accessible (basic validation)
+        try {
+          new URL(audioUrl);
+        } catch (urlError) {
+          throw new Error(`Invalid audio URL format for ${file.title}: ${audioUrl}`);
+        }
 
         // Create new audio element
         const newAudio = new Audio();
@@ -403,12 +488,13 @@ export default function AudioLibrary() {
             }}
           >
             {/* Album Art */}
-            <div className="w-12 h-12 flex-shrink-0 rounded-md overflow-hidden bg-gray-200 flex items-center justify-center mr-4">
+            <div className="w-12 h-12 flex-shrink-0 rounded-md overflow-hidden bg-gray-200 flex items-center justify-center mr-4 relative">
               {file.image_url ? (
-                <img 
+                <Image 
                   src={file.image_url} 
                   alt={file.title} 
-                  className="w-full h-full object-cover"
+                  className="object-cover"
+                  fill
                   onError={(e) => {
                     const target = e.target as HTMLImageElement;
                     target.style.display = 'none';

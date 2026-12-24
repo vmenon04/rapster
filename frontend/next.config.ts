@@ -8,7 +8,17 @@ import type { NextConfig } from "next";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
-    domains: ["via.placeholder.com"], // ✅ Allow external images
+    domains: [
+      "via.placeholder.com", // ✅ Allow external images
+    ],
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: '*.r2.cloudflarestorage.com',
+        port: '',
+        pathname: '/**',
+      },
+    ],
   },
 };
 

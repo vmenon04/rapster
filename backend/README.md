@@ -1,6 +1,15 @@
 # Backend
 
-This is the backend service for a music-sharing application. It enables users to upload audio files, extract musical features (like key, scale, BPM) using [Essentia](https://essentia.upf.edu/), and store both the files and metadata securely using **Cloudflare R2** and **Supabase**.
+This is the backend service for a music-sharing application. It enables users to upload audio file---
+
+## Developer Notes
+
+- File uploads are temporarily saved locally during analysis.
+- Audio metadata includes BPM, key, scale, title, artist, and file/image URLs.
+- Uses Python's `uuid` to avoid filename collisions in R2.
+- Audio processing is done synchronously for simplicity in development.
+
+--- musical features (like key, scale, BPM) using [Essentia](https://essentia.upf.edu/), and store both the files and metadata securely using **Cloudflare R2** and **Supabase**.
 
 ---
 

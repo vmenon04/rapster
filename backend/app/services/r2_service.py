@@ -46,6 +46,45 @@ def verify_bucket_access() -> bool:
         return False
 
 
+def configure_bucket_cors() -> bool:
+    """Configure CORS for R2 buckets to allow frontend access."""
+    cors_configuration = {
+        'CORSRules': [
+            {
+                'AllowedOrigins': [
+                    'http://localhost:3000',  # Local development
+                    'https://localhost:3000',  # Local HTTPS
+                    # Add production domains here
+                ],
+                'AllowedMethods': ['GET', 'HEAD'],
+                'AllowedHeaders': ['*'],
+                'ExposeHeaders': ['ETag', 'Content-Length', 'Content-Type'],
+                'MaxAgeSeconds': 3600
+            }
+        ]
+    }
+    
+    try:
+        # Configure CORS for audio bucket
+        s3_client.put_bucket_cors(
+            Bucket=settings.r2_audio_bucket,
+            CORSConfiguration=cors_configuration
+        )
+        logger.info(f"Successfully configured CORS for audio bucket: {settings.r2_audio_bucket}")
+        
+        # Configure CORS for image bucket
+        s3_client.put_bucket_cors(
+            Bucket=settings.r2_image_bucket,
+            CORSConfiguration=cors_configuration
+        )
+        logger.info(f"Successfully configured CORS for image bucket: {settings.r2_image_bucket}")
+        
+        return True
+    except Exception as e:
+        logger.error(f"Failed to configure CORS: {e}")
+        return False
+
+
 def validate_file(file: UploadFile, is_audio: bool = True) -> None:
     """Validate file before upload."""
     if not file or not file.filename:
@@ -394,10 +433,14 @@ def upload_multiple_files(files_dict: Dict[str, str], bucket_key_prefix: str, is
 # Initialize bucket verification on import
 
 
-# Initialize bucket verification on import
+# Initialize bucket verification and CORS configuration on import
 try:
     if verify_bucket_access():
-        logger.info("R2 service initialized successfully")
+        # Configure CORS for frontend access
+        if configure_bucket_cors():
+            logger.info("R2 service initialized successfully with CORS configured")
+        else:
+            logger.warning("R2 service initialized but CORS configuration failed")
     else:
         logger.warning("R2 bucket access verification failed")
 except Exception as e:

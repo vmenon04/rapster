@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import shutil
+import json
 from typing import Dict, List, Optional, Any
 from pathlib import Path
 from app.logger import get_logger
@@ -257,6 +258,22 @@ class AudioEncoder:
     
     def get_audio_info(self, file_path: str) -> Dict[str, Any]:
         """Get detailed information about an audio file using ffprobe."""
+        # Validate inputs
+        if not file_path:
+            raise AudioAnalysisError("No file path provided")
+            
+        if not os.path.exists(file_path):
+            raise AudioAnalysisError(f"Audio file does not exist: {file_path}")
+            
+        if not os.access(file_path, os.R_OK):
+            raise AudioAnalysisError(f"Audio file is not readable: {file_path}")
+            
+        # Check if ffprobe is available
+        try:
+            subprocess.run(['ffprobe', '-version'], capture_output=True, check=True, timeout=5)
+        except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+            raise AudioAnalysisError(f"ffprobe is not available or not working: {e}")
+        
         cmd = [
             "ffprobe",
             "-v", "quiet",
@@ -269,17 +286,33 @@ class AudioEncoder:
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             if result.returncode != 0:
-                raise AudioAnalysisError(f"ffprobe failed: {result.stderr}")
+                error_msg = f"ffprobe failed (exit code {result.returncode})"
+                if result.stderr.strip():
+                    error_msg += f": {result.stderr.strip()}"
+                if result.stdout.strip():
+                    error_msg += f" (stdout: {result.stdout.strip()[:200]})"
+                # Check if file exists and is accessible
+                if not os.path.exists(file_path):
+                    error_msg += f" - File does not exist: {file_path}"
+                elif not os.access(file_path, os.R_OK):
+                    error_msg += f" - File is not readable: {file_path}"
+                else:
+                    # Get file size for debugging
+                    try:
+                        file_size = os.path.getsize(file_path)
+                        error_msg += f" - File size: {file_size} bytes"
+                    except Exception:
+                        error_msg += f" - Could not get file size"
+                raise AudioAnalysisError(error_msg)
             
-            import json
             return json.loads(result.stdout)
             
         except subprocess.TimeoutExpired:
-            raise AudioAnalysisError("Audio file analysis timeout")
+            raise AudioAnalysisError(f"Audio file analysis timeout for {file_path}")
         except json.JSONDecodeError as e:
-            raise AudioAnalysisError(f"Failed to parse audio file info: {e}")
+            raise AudioAnalysisError(f"Failed to parse ffprobe output for {file_path}: {e}")
         except Exception as e:
-            raise AudioAnalysisError(f"Failed to analyze audio file: {e}")
+            raise AudioAnalysisError(f"Failed to analyze audio file {file_path}: {e}")
 
 
 def cleanup_temp_files(directory: str) -> None:

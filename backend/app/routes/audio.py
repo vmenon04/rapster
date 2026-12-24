@@ -1,15 +1,16 @@
 import tempfile
 import os
+import shutil
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, status
 from fastapi import UploadFile, File, Form
 from fastapi.responses import JSONResponse
-from app.crud import get_audio, list_audio, create_audio, delete_audio
+from app.crud import get_audio, list_audio, create_audio, delete_audio, update_audio_hls_info
 from app.schemas import AudioFileCreate, AudioFileResponse
 from app.models import User
-from app.services.r2_service import upload_to_r2, generate_signed_url
+from app.services.r2_service import upload_to_r2, generate_signed_url, upload_hls_files
 from app.services.ml import analyze_audio, get_analysis_metadata
-from app.services.background_jobs import enqueue_audio_processing
+from app.services.audio_encoder import AudioEncoder
 from app.dependencies import get_current_user, get_current_user_optional, rate_limit_upload, rate_limit_normal
 from app.config import get_settings
 from app.logger import get_logger
@@ -190,27 +191,88 @@ async def upload_audio(
             audio_id = result.get("id")
             logger.info(f"Successfully uploaded and processed: {final_title} by user: {current_user.username}")
             
-            # Start background processing for HLS and multiple formats using RQ
+            # Process audio synchronously for HLS and multiple formats
             try:
-                job_id = enqueue_audio_processing(audio_id, temp_audio_path, current_user.id)
-                logger.info(f"Enqueued background HLS processing job {job_id} for audio ID: {audio_id}")
-                processing_status = f"HLS encoding enqueued (job: {job_id})"
+                # Initialize audio encoder
+                encoder = AudioEncoder()
+                
+                logger.info(f"Starting synchronous audio processing for audio ID: {audio_id}")
+                logger.info(f"Source temp file: {temp_audio_path} (exists: {os.path.exists(temp_audio_path)}, size: {os.path.getsize(temp_audio_path) if os.path.exists(temp_audio_path) else 'N/A'})")
+                
+                # Get audio information
+                audio_info = encoder.get_audio_info(temp_audio_path)
+                
+                # Create output directories in shared app directory
+                encoded_output_dir = f"/app/encoded_output_{audio_id}"
+                hls_output_dir = f"/app/hls_output_{audio_id}"
+                os.makedirs(encoded_output_dir, exist_ok=True)
+                os.makedirs(hls_output_dir, exist_ok=True)
+                
+                # Encode audio in multiple formats
+                encoded_files = encoder.encode_multiple_formats(
+                    input_path=temp_audio_path,
+                    output_dir=encoded_output_dir,
+                    qualities=['low', 'medium', 'high']
+                )
+                
+                # Create HLS stream
+                hls_info = encoder.create_hls_stream(
+                    input_path=temp_audio_path,
+                    output_dir=hls_output_dir
+                )
+                
+                # Upload all files to R2
+                uploaded_files = {}
+                
+                # Upload encoded audio files
+                for quality, file_path in encoded_files.items():
+                    if os.path.exists(file_path):
+                        r2_key = f"audio/{audio_id}/{quality}.mp3"
+                        uploaded_files[quality] = upload_to_r2(file_path, r2_key)
+                        logger.info(f"Uploaded {quality} quality file to R2: {r2_key}")
+                        # Clean up local file
+                        os.unlink(file_path)
+                
+                # Upload HLS files
+                if hls_info:
+                    hls_urls = upload_hls_files(hls_info['files'], audio_id)
+                    uploaded_files['hls'] = hls_urls
+                    
+                    # Update database with HLS information
+                    update_audio_hls_info(audio_id, hls_info['playlist_path'], hls_urls)
+                    logger.info(f"Uploaded HLS files for audio ID: {audio_id}")
+                
+                # Clean up temporary files and directories
+                if os.path.exists(temp_audio_path):
+                    os.unlink(temp_audio_path)
+                if os.path.exists(encoded_output_dir):
+                    shutil.rmtree(encoded_output_dir)
+                if os.path.exists(hls_output_dir):
+                    shutil.rmtree(hls_output_dir)
+                
+                processing_status = "HLS encoding completed successfully"
+                logger.info(f"Audio processing completed successfully for audio ID: {audio_id}")
+                
             except Exception as e:
-                logger.error(f"Failed to enqueue background processing for audio ID {audio_id}: {e}")
-                processing_status = "HLS encoding failed to start"
-            
-            # Don't clean up temp file here - let the background job handle it
-            temp_audio_path = None
+                logger.error(f"Failed to process audio for audio ID {audio_id}: {e}")
+                processing_status = f"HLS encoding failed: {str(e)}"
+                # Clean up on error
+                if os.path.exists(temp_audio_path):
+                    os.unlink(temp_audio_path)
+                if os.path.exists(f"/app/encoded_output_{audio_id}"):
+                    shutil.rmtree(f"/app/encoded_output_{audio_id}")
+                if os.path.exists(f"/app/hls_output_{audio_id}"):
+                    shutil.rmtree(f"/app/hls_output_{audio_id}")
             
             return {
-                "message": "Upload successful",
+                "message": "Upload and processing successful",
                 "id": audio_id,
                 "title": final_title,
                 "artist": final_artist,
                 "uploader": current_user.username,
                 "features": features,
                 "processing_status": processing_status,
-                "job_id": job_id if 'job_id' in locals() else None
+                "uploaded_files": uploaded_files if 'uploaded_files' in locals() else None
             }
             
         except DatabaseError:
@@ -232,7 +294,7 @@ async def upload_audio(
         raise HTTPException(status_code=500, detail="Internal server error during upload")
     
     finally:
-        # Clean up temporary file only if background processing didn't start
+        # Clean up original temporary file (background job has its own copy)
         if temp_audio_path and os.path.exists(temp_audio_path):
             try:
                 os.unlink(temp_audio_path)

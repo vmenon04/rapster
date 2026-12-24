@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Play, Pause, Music, X } from "lucide-react";
 import { ScrubbableWaveform } from "@/components/ScrubbableWaveform";
 import { AudioFile } from "@/lib/api";
+import Image from "next/image";
 
 interface AnalyticsModalProps {
   file: AudioFile;
@@ -144,16 +145,19 @@ export function AnalyticsModal({
           {/* Cover Art */}
           <div className="md:w-1/3 flex-shrink-0 flex items-center justify-center mb-6 md:mb-0">
             {file.image_url ? (
-              <img
-                src={file.image_url}
-                alt={file.title}
-                className="w-full max-w-sm h-auto rounded-lg shadow-sm"
-                onError={(e) => {
-                  const target = e.target as HTMLImageElement;
-                  target.style.display = 'none';
-                  target.nextElementSibling?.classList.remove('hidden');
-                }}
-              />
+              <div className="relative w-full max-w-sm aspect-square">
+                <Image
+                  src={file.image_url}
+                  alt={file.title}
+                  className="w-full h-auto rounded-lg shadow-sm object-cover"
+                  fill
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.style.display = 'none';
+                    target.nextElementSibling?.classList.remove('hidden');
+                  }}
+                />
+              </div>
             ) : null}
             <div className={`w-48 h-48 bg-gray-200 flex items-center justify-center rounded-lg ${file.image_url ? 'hidden' : ''}`}>
               <Music className="w-16 h-16 text-gray-500" />
